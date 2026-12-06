@@ -5,6 +5,8 @@ from __future__ import annotations
 import dataclasses
 from typing import Any
 
+from wind_turbine_index.sea_state_feed.contracts import EvictionBasis
+
 
 @dataclasses.dataclass(frozen=True)
 class GaleRevokeCommand:
@@ -29,6 +31,8 @@ class GaleRevokeManifest:
     lock_version: int
     issued_ts: int
     manifest_file: str | None = None
+    revocation_basis: tuple[EvictionBasis, ...] = ()
+    sea_state_fingerprint: str = ""
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -38,6 +42,8 @@ class GaleRevokeManifest:
             "target_epoch": self.target_epoch,
             "alert_reason": self.alert_reason,
             "revoked_turbines": list(self.revoked_turbines),
+            "revocation_basis": [b.as_dict() for b in self.revocation_basis],
+            "sea_state_fingerprint": self.sea_state_fingerprint,
             "resulting_hash": self.resulting_hash,
             "lock_version": self.lock_version,
             "issued_ts": self.issued_ts,

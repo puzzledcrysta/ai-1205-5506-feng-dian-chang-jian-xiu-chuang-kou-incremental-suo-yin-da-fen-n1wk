@@ -21,6 +21,7 @@ from wind_turbine_index.crew_window_matcher import (
 )
 from wind_turbine_index.gust_tombstone_mgr import EvictionOutcome, GustTombstoneMgrService
 from wind_turbine_index.nacelle_slot_feed import FeedIngestionReport, NacelleSlotFeedService
+from wind_turbine_index.sea_state_feed import SeaStateFeedService, SeaStateIngestReport
 from wind_turbine_index.storm_revoke_engine import (
     GaleRevokeCommand,
     GaleRevokeManifest,
@@ -46,10 +47,12 @@ class OffshoreWindCoordinator:
         self.eviction_svc = GustTombstoneMgrService(vault=self.vault, ruleset=self.ruleset)
         self.router_svc = WindSnapshotRouterService(vault=self.vault, ruleset=self.ruleset, epoch_dir=epoch_dir)
         self.matcher_svc = CrewWindowMatcherService(seg_service=self.seg_svc, ruleset=self.ruleset)
+        self.sea_state_svc = SeaStateFeedService(vault=self.vault, ruleset=self.ruleset)
         self.storm_svc = StormRevokeEngineService(
             vault=self.vault,
             router=self.router_svc,
             eviction_mgr=self.eviction_svc,
+            ruleset=self.ruleset,
         )
         self.parity_svc = WindParityLedgerService(vault=self.vault, ruleset=self.ruleset)
         self.online_segment: BladeInvertedSegment | None = None
@@ -113,6 +116,10 @@ class OffshoreWindCoordinator:
         self.online_segment = committed_seg
         return feed, promo, evict_outcome
 
+    def ingest_sea_state(self, raw_records: list[dict[str, Any]]) -> SeaStateIngestReport:
+        """Ingest late-arriving measured gust / wave-height records."""
+        return self.sea_state_svc.ingest_records(raw_records)
+
     def dispatch_crews(
         self,
         raw_requests: list[dict[str, Any]],
@@ -133,7 +140,12 @@ class OffshoreWindCoordinator:
             )
             for r in raw_requests
         ]
-        return self.matcher_svc.match_batch(self.online_segment, requests, enable_cache=enable_cache)
+        return self.matcher_svc.match_batch(
+            self.online_segment,
+            requests,
+            enable_cache=enable_cache,
+            sea_state=self.sea_state_svc.current_overlay(),
+        )
 
     def revoke_storm_alert(
         self,
@@ -163,6 +175,7 @@ class OffshoreWindCoordinator:
             cmd=cmd,
             valid_from=valid_from,
             valid_until=valid_until,
+            sea_state=self.sea_state_svc.current_overlay(),
         )
         self.online_segment = updated_seg
         return manifest

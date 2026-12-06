@@ -71,6 +71,41 @@ def execute_demo_flow(vault_path: str | None = None, epoch_dir: str | None = Non
         out_ep2 = coord.dispatch_crews(req_doc["requests"], enable_cache=True)
         parity = coord.run_parity_check(out_ep2, checked_ts=int(warn["issued_ts"]) + 30)
 
+        # Phase C: late-arriving measured gust/wave records take effect at the
+        # matching entry even though the stored forecast has not been updated.
+        sea_doc = coord.read_sample("sea_state_records.json")
+        sea_rep = coord.ingest_sea_state(sea_doc["records"])
+        out_ep3 = coord.dispatch_crews(req_doc["requests"], enable_cache=True)
+        floor_probe_out = coord.dispatch_crews(
+            [
+                {
+                    "req_id": "CREW-FLOOR-PROBE",
+                    "substation_cluster": "SUB-EAST",
+                    "min_mw_rating": 6.0,
+                    "vessel_max_draft_m": 3.8,
+                    "observed_wave_m": 2.6,
+                    "dispatch_ts": cutoff + 8800,
+                    "required_capabilities": ["pitch_hydraulic"],
+                }
+            ],
+            enable_cache=False,
+        )
+
+        # Phase D: the system adjudicates the sea-sealing eviction scope from
+        # measured evidence (stale forecast alone would have kept WTG-A04).
+        manifest2 = coord.revoke_storm_alert(
+            alert_id="GALE-ALERT-N02",
+            alert_reason="MEASURED_SQUALL_ESCALATION",
+            target_clusters=["SUB-NORTH"],
+            gust_threshold_ms=float(warn["gust_threshold_ms"]),
+            issued_ts=cutoff + 1600,
+            expected_lock_version=manifest.lock_version,
+            valid_from=cutoff + 1600,
+            valid_until=cutoff + 28800,
+        )
+        out_ep4 = coord.dispatch_crews(req_doc["requests"], enable_cache=True)
+        parity2 = coord.run_parity_check(out_ep4, checked_ts=cutoff + 1700)
+
         return {
             "scenario": "demo",
             "valid_slot_count": len(feed_rep.valid_events),
@@ -87,6 +122,21 @@ def execute_demo_flow(vault_path: str | None = None, epoch_dir: str | None = Non
             "ep2_cache_rebuilt": all(not o.served_from_cache for o in out_ep2),
             "ep2_north_candidates": [c.turbine_id for c in out_ep2[0].candidates],
             "parity": parity.as_dict(),
+            "sea_state_ingest": {
+                "accepted": len(sea_rep.accepted),
+                "duplicate_record_ids": list(sea_rep.duplicate_record_ids),
+                "overlay_fingerprint": sea_rep.overlay_fingerprint,
+            },
+            "ep3_notes": {
+                o.req_id: {"code": o.outcome_code, "safety_note": o.safety_note} for o in out_ep3
+            },
+            "floor_probe": {
+                "code": floor_probe_out[0].outcome_code,
+                "safety_note": floor_probe_out[0].safety_note,
+            },
+            "storm_manifest_measured": manifest2.as_dict(),
+            "ep4_north_candidates": [c.turbine_id for c in out_ep4[0].candidates],
+            "parity_final": parity2.as_dict(),
         }
     finally:
         if tmp is not None:
@@ -113,6 +163,7 @@ def execute_degraded_flow(vault_path: str | None = None, epoch_dir: str | None =
             raise_on_leakage=False,
         )
 
+        evictions_pre_conflict = sorted(t.turbine_id for t in coord.eviction_svc.fetch_evictions())
         lock_conflict_caught = False
         lock_conflict_code = ""
         try:
@@ -129,6 +180,29 @@ def execute_degraded_flow(vault_path: str | None = None, epoch_dir: str | None =
         except WindVaultException as err:
             lock_conflict_caught = True
             lock_conflict_code = err.err_code
+
+        # A CAS-rejected revoke must not leave residual evictions behind.
+        evictions_post_conflict = sorted(t.turbine_id for t in coord.eviction_svc.fetch_evictions())
+        no_residue = evictions_pre_conflict == evictions_post_conflict
+
+        # Retry with the correct lock version commits exactly once; an identical
+        # retry replays the stored manifest without duplicating epoch/manifest/eviction.
+        head = coord.router_svc.active_head()
+        retry_kwargs = dict(
+            alert_id="DEG-RETRY-GALE",
+            alert_reason="SQUALL_RETRY",
+            target_clusters=["SUB-NORTH"],
+            gust_threshold_ms=10.5,
+            issued_ts=cutoff + 600,
+            expected_lock_version=head["lock_version"],
+            valid_from=cutoff + 600,
+            valid_until=cutoff + 28800,
+        )
+        manifest_first = coord.revoke_storm_alert(**retry_kwargs)
+        epochs_after_first = len(coord.router_svc.all_epochs())
+        manifests_after_first = len(coord.storm_svc.list_manifests())
+        evictions_after_first = len(coord.eviction_svc.fetch_evictions())
+        manifest_retry = coord.revoke_storm_alert(**retry_kwargs)
 
         unreachable = [r for r in req_doc["requests"] if r["req_id"] == "CREW-UNREACHABLE"]
         empty_outcomes = coord.dispatch_crews(unreachable, enable_cache=False)
@@ -156,6 +230,11 @@ def execute_degraded_flow(vault_path: str | None = None, epoch_dir: str | None =
             "active_epoch": promo.epoch.as_dict(),
             "lock_conflict_caught": lock_conflict_caught,
             "lock_conflict_code": lock_conflict_code,
+            "no_residue_after_cas_reject": no_residue,
+            "retry_same_manifest": manifest_retry.manifest_id == manifest_first.manifest_id,
+            "retry_no_duplicate_epoch": len(coord.router_svc.all_epochs()) == epochs_after_first,
+            "retry_no_duplicate_manifest": len(coord.storm_svc.list_manifests()) == manifests_after_first,
+            "retry_no_duplicate_evictions": len(coord.eviction_svc.fetch_evictions()) == evictions_after_first,
             "empty_outcome_code": empty_outcomes[0].outcome_code,
             "empty_eval_status": empty_eval.diag_status,
         }
@@ -175,6 +254,9 @@ def entrypoint(argv: list[str] | None = None) -> int:
 
     p_feed = sub.add_parser("feed-slots", help="Feed offshore maintenance slots JSON")
     p_feed.add_argument("--slots-file", required=True)
+
+    p_sea = sub.add_parser("sea-state", help="Ingest late-arriving measured gust/wave records JSON")
+    p_sea.add_argument("--records-file", required=True)
 
     p_adv = sub.add_parser("advance-epoch", help="Ingest slots and promote a snapshot epoch")
     p_adv.add_argument("--slots-file", required=True)
@@ -209,6 +291,23 @@ def entrypoint(argv: list[str] | None = None) -> int:
                 "valid_events": len(rep.valid_events),
                 "revoked_turbines": list(rep.revoked_turbines),
                 "feed_fingerprint": rep.feed_fingerprint,
+            }
+        finally:
+            if tmp is not None:
+                tmp.cleanup()
+    elif args.subcmd == "sea-state":
+        coord, tmp = _open_coordinator(args.vault, args.epoch_dir)
+        try:
+            doc = json.loads(Path(args.records_file).read_text(encoding="utf-8"))
+            rep = coord.ingest_sea_state(doc["records"])
+            out = {
+                "accepted": len(rep.accepted),
+                "rejected": [
+                    {"record_id": n.record_id, "turbine_id": n.turbine_id, "fault_code": n.fault_code}
+                    for n in rep.rejected
+                ],
+                "duplicate_record_ids": list(rep.duplicate_record_ids),
+                "overlay_fingerprint": rep.overlay_fingerprint,
             }
         finally:
             if tmp is not None:

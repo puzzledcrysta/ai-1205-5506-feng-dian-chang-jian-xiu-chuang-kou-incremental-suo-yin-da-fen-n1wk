@@ -64,6 +64,14 @@ class GustTombstoneMgrService:
             for row in self._vault.load_evictions()
         ]
 
+    def persist_tombstones(self, tombstones: list[GustTombstone]) -> None:
+        """Persist pre-built tombstones (INSERT OR REPLACE keeps retries duplicate-free)."""
+        if self._vault is None or not tombstones:
+            return
+        self._vault.save_evictions(
+            [(t.turbine_id, t.evicted_seq, t.evict_reason, t.epoch_num) for t in tombstones]
+        )
+
     def purge_segment(
         self,
         segment: BladeInvertedSegment,

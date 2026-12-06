@@ -38,9 +38,11 @@ def score_turbine_utility(
     slot: TurbineSlotPosting,
     req: CrewDispatchRequest,
     coeffs: dict[str, float],
+    wave_floor_m: float | None = None,
 ) -> float:
     """Deterministic per-slot utility independent of sibling requests."""
-    wave_margin = max(0.0, (slot.wave_limit_m - req.observed_wave_m) / max(slot.wave_limit_m, 0.1))
+    wave_cap = slot.wave_limit_m if wave_floor_m is None else min(slot.wave_limit_m, wave_floor_m)
+    wave_margin = max(0.0, (wave_cap - req.observed_wave_m) / max(wave_cap, 0.1))
     span_hours = max(0.0, (slot.window_end - req.dispatch_ts) / 3600.0)
     span_norm = span_hours / (1.0 + span_hours)
     mw_norm = min(1.0, slot.mw_rating / 15.0)
@@ -58,7 +60,10 @@ def rank_turbine_matches(
 ) -> list[MatchedTurbineSlot]:
     if not postings:
         return []
-    scored = [(p, score_turbine_utility(p, req, rules.utility_coefficients)) for p in postings]
+    scored = [
+        (p, score_turbine_utility(p, req, rules.utility_coefficients, wave_floor_m=rules.max_safe_wave_m))
+        for p in postings
+    ]
     scored.sort(key=lambda pair: (-pair[1], -pair[0].mw_rating, pair[0].turbine_id))
     probs = online_rescaled_softmax([s[1] for s in scored], beta=rules.softmax_beta)
     out: list[MatchedTurbineSlot] = []

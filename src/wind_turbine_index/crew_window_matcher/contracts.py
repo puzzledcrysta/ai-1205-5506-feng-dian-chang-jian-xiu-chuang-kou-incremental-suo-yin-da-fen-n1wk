@@ -52,6 +52,7 @@ class DispatchMatchOutcome:
     outcome_code: str
     served_from_cache: bool
     candidates: tuple[MatchedTurbineSlot, ...]
+    safety_note: str = ""
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -60,6 +61,7 @@ class DispatchMatchOutcome:
             "snapshot_hash": self.snapshot_hash,
             "outcome_code": self.outcome_code,
             "served_from_cache": self.served_from_cache,
+            "safety_note": self.safety_note,
             "candidates": [c.as_dict() for c in self.candidates],
         }
 

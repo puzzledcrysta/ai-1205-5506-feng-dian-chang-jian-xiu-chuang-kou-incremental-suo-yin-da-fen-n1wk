@@ -167,7 +167,22 @@ class WindSqliteVault:
                     alert_reason TEXT NOT NULL,
                     revoked_turbines_json TEXT NOT NULL,
                     resulting_hash TEXT NOT NULL,
-                    issued_ts INTEGER NOT NULL
+                    issued_ts INTEGER NOT NULL,
+                    alert_id TEXT NOT NULL DEFAULT '',
+                    lock_version INTEGER NOT NULL DEFAULT 0,
+                    basis_json TEXT NOT NULL DEFAULT '[]',
+                    request_fingerprint TEXT NOT NULL DEFAULT '',
+                    sea_state_fingerprint TEXT NOT NULL DEFAULT ''
+                );
+                CREATE TABLE IF NOT EXISTS sea_state_records (
+                    record_id TEXT PRIMARY KEY,
+                    turbine_id TEXT NOT NULL,
+                    substation_cluster TEXT NOT NULL,
+                    measured_ts INTEGER NOT NULL,
+                    received_ts INTEGER NOT NULL,
+                    gust_ms REAL NOT NULL,
+                    wave_m REAL NOT NULL,
+                    record_seq INTEGER NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS parity_records (
                     record_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -179,8 +194,24 @@ class WindSqliteVault:
                 );
                 """
             )
+            self._migrate_revoke_manifest_columns(db)
         finally:
             db.close()
+
+    @staticmethod
+    def _migrate_revoke_manifest_columns(db: sqlite3.Connection) -> None:
+        """Backfill newer revoke_manifest columns on vaults created by older builds."""
+        existing = {row[1] for row in db.execute("PRAGMA table_info(revoke_manifests)").fetchall()}
+        additions = {
+            "alert_id": "TEXT NOT NULL DEFAULT ''",
+            "lock_version": "INTEGER NOT NULL DEFAULT 0",
+            "basis_json": "TEXT NOT NULL DEFAULT '[]'",
+            "request_fingerprint": "TEXT NOT NULL DEFAULT ''",
+            "sea_state_fingerprint": "TEXT NOT NULL DEFAULT ''",
+        }
+        for column, ddl in additions.items():
+            if column not in existing:
+                db.execute(f"ALTER TABLE revoke_manifests ADD COLUMN {column} {ddl}")
 
     def save_slot_rows(self, tuples: list[tuple[int, str, str, int, str]]) -> int:
         def _insert(db: sqlite3.Connection) -> int:
@@ -270,12 +301,18 @@ class WindSqliteVault:
         revoked_turbines: list[str],
         resulting_hash: str,
         issued_ts: int,
+        alert_id: str = "",
+        lock_version: int = 0,
+        revocation_basis: list[dict[str, Any]] | tuple[dict[str, Any], ...] = (),
+        request_fingerprint: str = "",
+        sea_state_fingerprint: str = "",
     ) -> None:
         self.run_immediate(
             lambda db: db.execute(
                 "INSERT INTO revoke_manifests "
-                "(manifest_id, source_epoch, target_epoch, alert_reason, revoked_turbines_json, resulting_hash, issued_ts) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "(manifest_id, source_epoch, target_epoch, alert_reason, revoked_turbines_json, resulting_hash, "
+                "issued_ts, alert_id, lock_version, basis_json, request_fingerprint, sea_state_fingerprint) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     manifest_id,
                     source_epoch,
@@ -284,31 +321,75 @@ class WindSqliteVault:
                     json.dumps(revoked_turbines, ensure_ascii=False),
                     resulting_hash,
                     issued_ts,
+                    alert_id,
+                    lock_version,
+                    json.dumps(list(revocation_basis), ensure_ascii=False),
+                    request_fingerprint,
+                    sea_state_fingerprint,
                 ),
             )
         )
 
+    @staticmethod
+    def _manifest_row_to_dict(row: tuple[Any, ...]) -> dict[str, Any]:
+        return {
+            "manifest_id": row[0],
+            "source_epoch": int(row[1]),
+            "target_epoch": int(row[2]),
+            "alert_reason": row[3],
+            "revoked_turbines": json.loads(row[4]),
+            "resulting_hash": row[5],
+            "issued_ts": int(row[6]),
+            "alert_id": row[7],
+            "lock_version": int(row[8]),
+            "revocation_basis": json.loads(row[9]),
+            "request_fingerprint": row[10],
+            "sea_state_fingerprint": row[11],
+        }
+
+    _MANIFEST_SELECT = (
+        "SELECT manifest_id, source_epoch, target_epoch, alert_reason, "
+        "revoked_turbines_json, resulting_hash, issued_ts, alert_id, lock_version, "
+        "basis_json, request_fingerprint, sea_state_fingerprint FROM revoke_manifests"
+    )
+
     def load_revoke_manifests(self) -> list[dict[str, Any]]:
         def _query(db: sqlite3.Connection) -> list[dict[str, Any]]:
-            rows = db.execute(
-                "SELECT manifest_id, source_epoch, target_epoch, alert_reason, "
-                "revoked_turbines_json, resulting_hash, issued_ts "
-                "FROM revoke_manifests ORDER BY issued_ts ASC"
-            ).fetchall()
-            return [
-                {
-                    "manifest_id": r[0],
-                    "source_epoch": int(r[1]),
-                    "target_epoch": int(r[2]),
-                    "alert_reason": r[3],
-                    "revoked_turbines": json.loads(r[4]),
-                    "resulting_hash": r[5],
-                    "issued_ts": int(r[6]),
-                }
-                for r in rows
-            ]
+            rows = db.execute(f"{self._MANIFEST_SELECT} ORDER BY issued_ts ASC").fetchall()
+            return [self._manifest_row_to_dict(r) for r in rows]
 
         return self.run_readonly(_query)
+
+    def find_revoke_manifest_by_alert(self, alert_id: str) -> dict[str, Any] | None:
+        """Idempotency lookup: the committed manifest for one alert_id, if any."""
+
+        def _query(db: sqlite3.Connection) -> dict[str, Any] | None:
+            row = db.execute(
+                f"{self._MANIFEST_SELECT} WHERE alert_id = ? ORDER BY issued_ts ASC LIMIT 1",
+                (alert_id,),
+            ).fetchone()
+            return self._manifest_row_to_dict(row) if row is not None else None
+
+        return self.run_readonly(_query)
+
+    def save_sea_state_records(self, rows: list[tuple[str, str, str, int, int, float, float, int]]) -> None:
+        """Persist measured sea state records; INSERT OR IGNORE keeps re-ingestion idempotent."""
+        self.run_immediate(
+            lambda db: db.executemany(
+                "INSERT OR IGNORE INTO sea_state_records "
+                "(record_id, turbine_id, substation_cluster, measured_ts, received_ts, gust_ms, wave_m, record_seq) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                rows,
+            )
+        )
+
+    def load_sea_state_records(self) -> list[tuple[str, str, str, int, int, float, float, int]]:
+        return self.run_readonly(
+            lambda db: db.execute(
+                "SELECT record_id, turbine_id, substation_cluster, measured_ts, received_ts, "
+                "gust_ms, wave_m, record_seq FROM sea_state_records ORDER BY measured_ts ASC, record_seq ASC"
+            ).fetchall()
+        )
 
     def write_parity_record(
         self,

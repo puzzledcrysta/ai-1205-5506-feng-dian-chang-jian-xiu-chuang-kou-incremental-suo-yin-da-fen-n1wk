@@ -15,6 +15,7 @@ from wind_turbine_index.crew_window_matcher.vessel_matcher import (
     online_rescaled_softmax,
     rank_turbine_matches,
 )
+from wind_turbine_index.sea_state_feed.contracts import SeaStateOverlay
 
 
 class CrewWindowMatcherService:
@@ -29,17 +30,19 @@ class CrewWindowMatcherService:
         self._seg_service = seg_service or BladeInvertedSegService(ruleset=self._rules)
         self._memo: dict[str, DispatchMatchOutcome] = {}
         self._memo_hash: str | None = None
+        self._memo_sea_fp: str = ""
 
-    def _sync_memo_epoch(self, snapshot_hash: str) -> None:
-        if self._memo_hash != snapshot_hash:
+    def _sync_memo_epoch(self, snapshot_hash: str, sea_state_fp: str = "") -> None:
+        if self._memo_hash != snapshot_hash or self._memo_sea_fp != sea_state_fp:
             self._memo.clear()
             self._memo_hash = snapshot_hash
+            self._memo_sea_fp = sea_state_fp
 
     @staticmethod
-    def _build_memo_key(segment: BladeInvertedSegment, req: CrewDispatchRequest) -> str:
+    def _build_memo_key(segment: BladeInvertedSegment, req: CrewDispatchRequest, sea_state_fp: str = "") -> str:
         caps = ",".join(sorted(req.required_capabilities))
         return (
-            f"{segment.snapshot_hash}:{segment.epoch_label}:{req.substation_cluster}:"
+            f"{segment.snapshot_hash}:{segment.epoch_label}:{sea_state_fp}:{req.substation_cluster}:"
             f"{req.min_mw_rating}:{req.vessel_max_draft_m}:{req.observed_wave_m}:{req.dispatch_ts}:{caps}"
         )
 
@@ -48,9 +51,11 @@ class CrewWindowMatcherService:
         segment: BladeInvertedSegment,
         req: CrewDispatchRequest,
         enable_cache: bool = True,
+        sea_state: SeaStateOverlay | None = None,
     ) -> DispatchMatchOutcome:
-        self._sync_memo_epoch(segment.snapshot_hash)
-        mkey = self._build_memo_key(segment, req)
+        sea_fp = sea_state.fingerprint if sea_state is not None else ""
+        self._sync_memo_epoch(segment.snapshot_hash, sea_fp)
+        mkey = self._build_memo_key(segment, req, sea_fp)
         if enable_cache and mkey in self._memo:
             cached = self._memo[mkey]
             return DispatchMatchOutcome(
@@ -60,18 +65,47 @@ class CrewWindowMatcherService:
                 outcome_code=cached.outcome_code,
                 served_from_cache=True,
                 candidates=cached.candidates,
+                safety_note=cached.safety_note,
             )
 
-        flt = VesselMatchFilter(
-            substation_cluster=req.substation_cluster,
-            min_mw_rating=req.min_mw_rating,
-            vessel_max_draft_m=req.vessel_max_draft_m,
-            observed_wave_m=req.observed_wave_m,
-            dispatch_ts=req.dispatch_ts,
-            required_capabilities=req.required_capabilities,
-        )
-        feasible = self._seg_service.search_segment(segment, flt)
-        ranked = rank_turbine_matches(feasible, req=req, rules=self._rules)
+        wave_floor = self._rules.max_safe_wave_m
+        safety_note = ""
+        ranked: list = []
+        if req.observed_wave_m > wave_floor:
+            # Global wave safety floor enforced at the matching entry itself.
+            safety_note = (
+                f"GLOBAL_WAVE_FLOOR_BREACH:observed_wave_m={req.observed_wave_m}"
+                f">max_safe_wave_m={wave_floor}"
+            )
+        else:
+            flt = VesselMatchFilter(
+                substation_cluster=req.substation_cluster,
+                min_mw_rating=req.min_mw_rating,
+                vessel_max_draft_m=req.vessel_max_draft_m,
+                observed_wave_m=req.observed_wave_m,
+                dispatch_ts=req.dispatch_ts,
+                required_capabilities=req.required_capabilities,
+            )
+            feasible = self._seg_service.search_segment(segment, flt)
+            blocked: list[str] = []
+            if sea_state is not None and sea_state.record_count > 0:
+                kept = []
+                for post in feasible:
+                    basis = sea_state.find_block(
+                        post.turbine_id,
+                        wave_limit_m=post.wave_limit_m,
+                        max_safe_wind_ms=self._rules.max_safe_wind_ms,
+                        max_safe_wave_m=wave_floor,
+                    )
+                    if basis is not None:
+                        blocked.append(post.turbine_id)
+                    else:
+                        kept.append(post)
+                feasible = kept
+            ranked = rank_turbine_matches(feasible, req=req, rules=self._rules)
+            if blocked:
+                safety_note = "SEA_STATE_BLOCKED:" + ",".join(sorted(blocked))
+
         code = "MATCHED" if ranked else "NO_SAFE_WINDOW"
         outcome = DispatchMatchOutcome(
             req_id=req.req_id,
@@ -80,6 +114,7 @@ class CrewWindowMatcherService:
             outcome_code=code,
             served_from_cache=False,
             candidates=tuple(ranked),
+            safety_note=safety_note,
         )
         if enable_cache:
             self._memo[mkey] = outcome
@@ -90,9 +125,13 @@ class CrewWindowMatcherService:
         segment: BladeInvertedSegment,
         requests: list[CrewDispatchRequest],
         enable_cache: bool = True,
+        sea_state: SeaStateOverlay | None = None,
     ) -> list[DispatchMatchOutcome]:
         """Execute isolated per-request scoring ensuring batch=1 vs batch=N invariance."""
-        return [self.match_single(segment, req, enable_cache=enable_cache) for req in requests]
+        return [
+            self.match_single(segment, req, enable_cache=enable_cache, sea_state=sea_state)
+            for req in requests
+        ]
 
     def evaluate_outcomes(
         self,

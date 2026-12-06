@@ -30,8 +30,9 @@ PYTHONPATH=src python3 -m unittest discover -s tests -p "test_*.py" -v
 - `GET /healthz`：存活探针与当前活跃世代指针
 - `GET /routes`：导出全部 HTTP 路由
 - `POST /wind/slots/ingest`：接入检修窗口增量流并检查未来预报穿越
+- `POST /wind/sea-state/ingest`：接入晚到的海面实测阵风/浪高记录（按 `record_id` 幂等去重）
 - `POST /wind/epoch/promote`：构建倒排段并原子推进活跃世代快照
-- `POST /wind/gale/revoke`：触发大风预警撤单回滚并签发撤单清单
-- `POST /wind/crews/match`：按升压站集群、装机兆瓦、船舶吃水与实测浪高匹配风机窗口
+- `POST /wind/gale/revoke`：触发大风预警撤单回滚并签发含逐台依据的撤单清单
+- `POST /wind/crews/match`：按升压站集群、装机兆瓦、船舶吃水与实测浪高匹配风机窗口（强制全局浪高底线与实测海况阻断）
 - `POST /wind/tombstones/purge`：清理超风速与撤单风机墓碑
 - `GET /wind/parity/report`：生成跨模块对账报告与世代历史

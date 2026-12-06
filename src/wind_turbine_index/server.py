@@ -18,6 +18,7 @@ ROUTE_METHOD_MAP: dict[tuple[str, str], str] = {
     ("GET", "/healthz"): "_route_healthz",
     ("GET", "/routes"): "_route_catalog",
     ("POST", "/wind/slots/ingest"): "_route_ingest_slots",
+    ("POST", "/wind/sea-state/ingest"): "_route_ingest_sea_state",
     ("POST", "/wind/epoch/promote"): "_route_promote_epoch",
     ("POST", "/wind/gale/revoke"): "_route_revoke_gale",
     ("POST", "/wind/crews/match"): "_route_match_crews",
@@ -105,6 +106,19 @@ def build_wind_handler(registry: WindServiceRegistry) -> type[BaseHTTPRequestHan
                     for n in rep.rejected_notices
                 ],
                 "feed_fingerprint": rep.feed_fingerprint,
+            }
+
+        def _route_ingest_sea_state(self) -> tuple[int, dict[str, Any]]:
+            req = self._parse_json()
+            rep = registry.coordinator.ingest_sea_state(req.get("records", []))
+            return HTTPStatus.OK, {
+                "accepted": len(rep.accepted),
+                "rejected": [
+                    {"record_id": n.record_id, "turbine_id": n.turbine_id, "fault_code": n.fault_code}
+                    for n in rep.rejected
+                ],
+                "duplicate_record_ids": list(rep.duplicate_record_ids),
+                "overlay_fingerprint": rep.overlay_fingerprint,
             }
 
         def _route_promote_epoch(self) -> tuple[int, dict[str, Any]]:

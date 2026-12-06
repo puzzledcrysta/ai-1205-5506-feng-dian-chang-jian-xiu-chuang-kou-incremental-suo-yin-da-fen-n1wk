@@ -91,6 +91,7 @@ def filter_feasible_turbines(
     segment: BladeInvertedSegment,
     flt: VesselMatchFilter,
     mw_tiers: tuple[float, ...],
+    max_safe_wave_m: float | None = None,
 ) -> list[TurbineSlotPosting]:
     cluster_hits = set(segment.cluster_postings.get(flt.substation_cluster.upper(), ()))
     if not cluster_hits:
@@ -119,7 +120,11 @@ def filter_feasible_turbines(
             continue
         if item.required_vessel_draft_m > flt.vessel_max_draft_m:
             continue
-        if flt.observed_wave_m > item.wave_limit_m:
+        # Global wave safety floor clamps any looser per-turbine limit.
+        effective_wave_limit = item.wave_limit_m
+        if max_safe_wave_m is not None:
+            effective_wave_limit = min(effective_wave_limit, max_safe_wave_m)
+        if flt.observed_wave_m > effective_wave_limit:
             continue
         # Half-open offshore window [window_start, window_end)
         if not (item.window_start <= flt.dispatch_ts < item.window_end):

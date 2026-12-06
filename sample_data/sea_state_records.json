@@ -1,0 +1,44 @@
+{
+  "records": [
+    {
+      "record_id": "MSR-9101",
+      "turbine_id": "WTG-A04",
+      "substation_cluster": "SUB-NORTH",
+      "measured_ts": 1766001200,
+      "received_ts": 1766001500,
+      "gust_ms": 15.3,
+      "wave_m": 2.2,
+      "record_seq": 1
+    },
+    {
+      "record_id": "MSR-9102",
+      "turbine_id": "WTG-A09",
+      "substation_cluster": "SUB-NORTH",
+      "measured_ts": 1766001210,
+      "received_ts": 1766001500,
+      "gust_ms": 12.6,
+      "wave_m": 1.6,
+      "record_seq": 2
+    },
+    {
+      "record_id": "MSR-9103",
+      "turbine_id": "WTG-B12",
+      "substation_cluster": "SUB-EAST",
+      "measured_ts": 1766001220,
+      "received_ts": 1766001500,
+      "gust_ms": 7.8,
+      "wave_m": 1.1,
+      "record_seq": 3
+    },
+    {
+      "record_id": "MSR-9104",
+      "turbine_id": "WTG-A04",
+      "substation_cluster": "SUB-NORTH",
+      "measured_ts": 1766001100,
+      "received_ts": 1766001510,
+      "gust_ms": 10.1,
+      "wave_m": 1.4,
+      "record_seq": 4
+    }
+  ]
+}

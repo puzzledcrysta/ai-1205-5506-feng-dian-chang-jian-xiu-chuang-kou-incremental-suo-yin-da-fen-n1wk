@@ -52,7 +52,12 @@ class BladeInvertedSegService:
         return seg, False
 
     def search_segment(self, segment: BladeInvertedSegment, flt: VesselMatchFilter) -> list[TurbineSlotPosting]:
-        return filter_feasible_turbines(segment=segment, flt=flt, mw_tiers=self._rules.mw_rating_tiers)
+        return filter_feasible_turbines(
+            segment=segment,
+            flt=flt,
+            mw_tiers=self._rules.mw_rating_tiers,
+            max_safe_wave_m=self._rules.max_safe_wave_m,
+        )
 
     def clear_cache(self) -> int:
         n = len(self._seg_cache)
