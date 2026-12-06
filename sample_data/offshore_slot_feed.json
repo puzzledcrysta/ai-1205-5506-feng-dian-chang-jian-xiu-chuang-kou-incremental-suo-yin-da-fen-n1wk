@@ -1,0 +1,80 @@
+{
+  "bulletin_cutoff_ts": 1766000000,
+  "slots": [
+    {
+      "event_seq": 401,
+      "turbine_id": "WTG-A04",
+      "substation_cluster": "SUB-NORTH",
+      "blade_model": "V236-15MW",
+      "mw_rating": 15.0,
+      "required_vessel_draft_m": 4.2,
+      "wave_limit_m": 2.1,
+      "wind_speed_ms": 9.8,
+      "window_start": 1766001600,
+      "window_end": 1766019600,
+      "forecast_issued_ts": 1765998800,
+      "action": "OPEN",
+      "capabilities": ["jackup_crane", "blade_rope", "hv_switch"]
+    },
+    {
+      "event_seq": 402,
+      "turbine_id": "WTG-A09",
+      "substation_cluster": "SUB-NORTH",
+      "blade_model": "SG-11MW-DD",
+      "mw_rating": 11.0,
+      "required_vessel_draft_m": 3.5,
+      "wave_limit_m": 1.9,
+      "wind_speed_ms": 11.2,
+      "window_start": 1766001600,
+      "window_end": 1766016000,
+      "forecast_issued_ts": 1765999100,
+      "action": "OPEN",
+      "capabilities": ["ctv_transfer", "gearbox_lube"]
+    },
+    {
+      "event_seq": 403,
+      "turbine_id": "WTG-B12",
+      "substation_cluster": "SUB-EAST",
+      "blade_model": "MYSE-8MW",
+      "mw_rating": 8.0,
+      "required_vessel_draft_m": 3.0,
+      "wave_limit_m": 2.3,
+      "wind_speed_ms": 8.4,
+      "window_start": 1766005200,
+      "window_end": 1766023200,
+      "forecast_issued_ts": 1765999400,
+      "action": "OPEN",
+      "capabilities": ["jackup_crane", "pitch_hydraulic"]
+    },
+    {
+      "event_seq": 404,
+      "turbine_id": "WTG-C03",
+      "substation_cluster": "SUB-SOUTH",
+      "blade_model": "V164-9.5MW",
+      "mw_rating": 9.5,
+      "required_vessel_draft_m": 3.8,
+      "wave_limit_m": 1.7,
+      "wind_speed_ms": 10.5,
+      "window_start": 1766001600,
+      "window_end": 1766012400,
+      "forecast_issued_ts": 1765999600,
+      "action": "OPEN",
+      "capabilities": ["ctv_transfer", "blade_rope"]
+    },
+    {
+      "event_seq": 405,
+      "turbine_id": "WTG-C03",
+      "substation_cluster": "SUB-SOUTH",
+      "blade_model": "V164-9.5MW",
+      "mw_rating": 9.5,
+      "required_vessel_draft_m": 3.8,
+      "wave_limit_m": 1.7,
+      "wind_speed_ms": 16.2,
+      "window_start": 1766001600,
+      "window_end": 1766012400,
+      "forecast_issued_ts": 1765999900,
+      "action": "REVOKE",
+      "capabilities": ["ctv_transfer"]
+    }
+  ]
+}

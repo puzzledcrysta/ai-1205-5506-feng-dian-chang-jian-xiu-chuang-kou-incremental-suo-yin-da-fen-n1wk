@@ -1,0 +1,14 @@
+[build-system]
+requires = []
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wind_turbine_index"
+version = "0.1.0"
+description = "Offshore wind turbine maintenance window incremental index and gale revocation engine"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+wind-turbine-index = "wind_turbine_index.cli:entrypoint"

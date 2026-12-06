@@ -1,0 +1,34 @@
+{
+  "requests": [
+    {
+      "req_id": "CREW-NORTH-CRANE",
+      "substation_cluster": "SUB-NORTH",
+      "min_mw_rating": 10.0,
+      "vessel_max_draft_m": 4.5,
+      "observed_wave_m": 1.5,
+      "dispatch_ts": 1766005200,
+      "required_capabilities": ["jackup_crane"],
+      "expected_turbines": ["WTG-A04"]
+    },
+    {
+      "req_id": "CREW-EAST-HYDR",
+      "substation_cluster": "SUB-EAST",
+      "min_mw_rating": 6.0,
+      "vessel_max_draft_m": 3.8,
+      "observed_wave_m": 1.4,
+      "dispatch_ts": 1766008800,
+      "required_capabilities": ["pitch_hydraulic"],
+      "expected_turbines": ["WTG-B12"]
+    },
+    {
+      "req_id": "CREW-UNREACHABLE",
+      "substation_cluster": "SUB-WEST",
+      "min_mw_rating": 12.0,
+      "vessel_max_draft_m": 2.0,
+      "observed_wave_m": 3.1,
+      "dispatch_ts": 1766005200,
+      "required_capabilities": ["jackup_crane"],
+      "expected_turbines": []
+    }
+  ]
+}

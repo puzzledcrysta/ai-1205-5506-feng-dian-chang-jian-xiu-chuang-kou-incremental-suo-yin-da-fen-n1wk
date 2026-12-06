@@ -1,0 +1,13 @@
+{
+  "ruleset_name": "offshore-north-sea-2026",
+  "mw_rating_tiers": [4.0, 6.0, 8.0, 11.0, 15.0],
+  "max_safe_wave_m": 2.4,
+  "max_safe_wind_ms": 14.5,
+  "softmax_beta": 1.15,
+  "eviction_ratio_trigger": 0.2,
+  "utility_coefficients": {
+    "wave_margin": 0.38,
+    "window_span": 0.34,
+    "mw_priority": 0.28
+  }
+}

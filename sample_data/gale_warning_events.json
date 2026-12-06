@@ -1,0 +1,26 @@
+{
+  "warnings": [
+    {
+      "alert_id": "GALE-ALERT-N01",
+      "alert_reason": "NORTH_SEA_SQUALL_WARNING",
+      "target_clusters": ["SUB-NORTH"],
+      "gust_threshold_ms": 10.5,
+      "issued_ts": 1766000400,
+      "future_forecast_probe": {
+        "event_seq": 499,
+        "turbine_id": "WTG-A04",
+        "substation_cluster": "SUB-NORTH",
+        "blade_model": "V236-15MW",
+        "mw_rating": 15.0,
+        "required_vessel_draft_m": 4.2,
+        "wave_limit_m": 2.1,
+        "wind_speed_ms": 6.0,
+        "window_start": 1766001600,
+        "window_end": 1766019600,
+        "forecast_issued_ts": 1766040000,
+        "action": "OPEN",
+        "capabilities": ["jackup_crane"]
+      }
+    }
+  ]
+}

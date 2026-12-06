@@ -1,0 +1,17 @@
+services:
+  wind-turbine-index:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      PYTHONPATH: /app/src
+      WIND_VAULT_DB: /app/var/wind_vault.db
+      WIND_EPOCH_DIR: /app/var/epochs
+      WIND_SCHEDULE_RULES: /app/configs/wind_schedule_rules.json
+    ports:
+      - "${PORT:-18506}:8000"
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
